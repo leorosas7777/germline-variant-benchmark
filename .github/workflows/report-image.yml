@@ -1,0 +1,95 @@
+name: report-image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/report/**"
+      - ".github/workflows/report-image.yml"
+  pull_request:
+    paths:
+      - "docker/report/**"
+      - ".github/workflows/report-image.yml"
+  workflow_dispatch:
+
+# No permissions by default; the job below asks only for what it needs.
+permissions: {}
+
+concurrency:
+  group: report-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_NAME: ghcr.io/leorosas7777/germline-benchmark-report
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+
+jobs:
+  report-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Read version from Dockerfile label
+        id: meta
+        run: |
+          version=$(sed -n 's/.*org\.opencontainers\.image\.version="\([^"]*\)".*/\1/p' docker/report/Dockerfile)
+          if [ -z "$version" ]; then
+            echo "::error::org.opencontainers.image.version label not found in docker/report/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Image version: $version"
+
+      - name: Build image
+        run: docker build -t report:ci docker/report
+
+      - name: Run unit tests inside the image
+        run: |
+          docker run --rm -v "$PWD/docker/report:/src:ro" -w /src report:ci \
+            python -m unittest discover -s tests -v
+
+      - name: Scan image with Trivy
+        run: |
+          docker save report:ci -o "$RUNNER_TEMP/report.tar"
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          # 1) Informative report (never fails the job)
+          docker run --rm \
+            -v "$RUNNER_TEMP/report.tar:/scan/report.tar:ro" \
+            -v "$RUNNER_TEMP/trivy-cache:/cache" \
+            "$TRIVY_IMAGE" image --cache-dir /cache --no-progress \
+            --severity HIGH,CRITICAL --exit-code 0 --input /scan/report.tar
+          # 2) Gate: fail only on CRITICAL vulnerabilities that have a fix
+          docker run --rm \
+            -v "$RUNNER_TEMP/report.tar:/scan/report.tar:ro" \
+            -v "$RUNNER_TEMP/trivy-cache:/cache" \
+            "$TRIVY_IMAGE" image --cache-dir /cache --no-progress --skip-db-update \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 --input /scan/report.tar
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
+
+      - name: Publish image (never overwrite an existing version)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ref="$IMAGE_NAME:$VERSION"
+          if docker manifest inspect "$ref" > /dev/null 2>&1; then
+            echo "::warning::$ref already exists; not overwriting. Bump org.opencontainers.image.version to publish a new image."
+            exit 0
+          fi
+          docker tag report:ci "$ref"
+          docker push "$ref"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")
+          echo "Published $digest" | tee -a "$GITHUB_STEP_SUMMARY"
