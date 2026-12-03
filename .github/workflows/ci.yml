@@ -1,0 +1,57 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NXF_ANSI_LOG: "false"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Java and Nextflow
+        uses: nf-core/setup-nextflow@893c28b667aedeba26e37f296d260ccc5bc4d914 # v3.0.1
+        with:
+          version: "26.10.5"
+          java-version: "21"
+          java-distribution: "temurin"
+
+      - name: Set up nf-test
+        uses: nf-core/setup-nf-test@4069fbbaabe94c08faba4ad261bfa88225ba133f # v2.1.0
+        with:
+          version: "0.9.5"
+
+      - name: Lint pipeline code
+        run: nextflow lint .
+
+      - name: Download CI dataset (checksum-verified)
+        run: bash bin/fetch_data.sh ci
+
+      - name: Disk space before tests
+        run: df -h /
+
+      - name: Run nf-test (modules + full pipeline)
+        run: nf-test test --profile +docker --ci
+
+      - name: Disk space after tests
+        if: always()
+        run: |
+          df -h /
+          docker system df
