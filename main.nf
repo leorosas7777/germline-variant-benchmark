@@ -20,8 +20,14 @@ workflow {
     fasta_ch = channel.value(file(params.fasta, checkIfExists: true))
 
     FASTP(reads_ch)
-    BWAMEM2_INDEX(fasta_ch)
-    BWAMEM2_MEM(FASTP.out.reads, BWAMEM2_INDEX.out.index)
+        // Reuse a prebuilt BWA-MEM2 index when given (full genome: ~87 GB RAM to build)
+    if (params.bwa_index) {
+        index_ch = channel.value(file(params.bwa_index, checkIfExists: true))
+    } else {
+        BWAMEM2_INDEX(fasta_ch)
+        index_ch = BWAMEM2_INDEX.out.index
+    }
+    BWAMEM2_MEM(FASTP.out.reads, index_ch)
     MARKDUPLICATES(BWAMEM2_MEM.out.bam)
     SAMTOOLS_SORT_INDEX(MARKDUPLICATES.out.bam)
 
