@@ -16,7 +16,7 @@ nextflow_pipeline {
             assert workflow.trace.succeeded().size() == 15
 
             // Thresholds, not snapshots: alignment can vary slightly with CPU count
-            def minF1 = [SNP: 0.99, INDEL: 0.90]
+            def minF1 = [SNP: 1.0, INDEL: 0.90]
             ['gatk', 'deepvariant'].each { caller ->
                 def lines  = path("$outputDir/benchmark/HG002.${caller}.summary.csv").readLines()
                 def header = lines[0].split(',') as List
