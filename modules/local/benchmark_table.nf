@@ -1,6 +1,6 @@
 process BENCHMARK_TABLE {
     // Local build for now; GHCR image pinned by digest in step 6
-    container 'germline-benchmark-report:0.1.0'
+    container 'ghcr.io/leorosas7777/germline-benchmark-report:0.1.0@sha256:99a2f6e996640767f1e27c1eba192eb2454a8b138343e9ad15ed34d4f01ec09c'
     publishDir "${params.outdir}/benchmark", mode: 'copy'
 
     input:
