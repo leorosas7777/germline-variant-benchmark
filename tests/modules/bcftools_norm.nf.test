@@ -1,0 +1,36 @@
+nextflow_process {
+
+    name "BCFTOOLS_NORM"
+    script "modules/local/bcftools_norm.nf"
+    process "BCFTOOLS_NORM"
+    tag "modules"
+
+    test("CI truth VCF: multiallelics split, records stable") {
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = channel.of([
+                    [id: 'truth', caller: 'ci'],
+                    file("${baseDir}/data/ci/truth_ci.vcf.gz", checkIfExists: true),
+                    file("${baseDir}/data/ci/truth_ci.vcf.gz.tbi", checkIfExists: true)
+                ])
+                input[1] = file("${baseDir}/data/ci/chr20.fa", checkIfExists: true)
+                input[2] = file("${baseDir}/data/ci/chr20.fa.fai", checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert process.success
+            def out = process.out.vcf[0]
+            assert path(out[2]).exists()
+            // Header carries a run date, so only variant records are fingerprinted
+            def records = path(out[1]).linesGzip.findAll { !it.startsWith('#') }
+            assert records.size() > 0
+            assert records.every { !it.split('\t')[4].contains(',') }
+            assert snapshot(records).md5().match()
+        }
+    }
+}

@@ -1,0 +1,21 @@
+nextflow_process {
+
+    name "SAMTOOLS_FAIDX"
+    script "modules/local/samtools_faidx.nf"
+    process "SAMTOOLS_FAIDX"
+    tag "modules"
+
+    test("chr20: index matches the .fai shipped with the CI dataset") {
+        when {
+            process {
+                """
+                input[0] = file("${baseDir}/data/ci/chr20.fa", checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.fai[0]).text == path("${baseDir}/data/ci/chr20.fa.fai").text
+        }
+    }
+}

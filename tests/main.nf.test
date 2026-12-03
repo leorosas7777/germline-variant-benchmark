@@ -1,0 +1,38 @@
+nextflow_pipeline {
+
+    name "Full pipeline on the CI dataset"
+    script "main.nf"
+    tag "pipeline"
+
+    test("profile test: runs end to end and meets accuracy thresholds") {
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            // 11 single tasks + BCFTOOLS_NORM x2 + HAPPY x2
+            assert workflow.trace.succeeded().size() == 15
+
+            // Thresholds, not snapshots: alignment can vary slightly with CPU count
+            def minF1 = [SNP: 0.99, INDEL: 0.90]
+            ['gatk', 'deepvariant'].each { caller ->
+                def lines  = path("$outputDir/benchmark/HG002.${caller}.summary.csv").readLines()
+                def header = lines[0].split(',') as List
+                def iType  = header.indexOf('Type')
+                def iFilt  = header.indexOf('Filter')
+                def iF1    = header.indexOf('METRIC.F1_Score')
+                def pass   = lines.drop(1).collect { it.split(',', -1) }.findAll { it[iFilt] == 'PASS' }
+                assert pass.size() == 2
+                pass.each { row ->
+                    assert (row[iF1] as double) >= minF1[row[iType]] : "${caller} ${row[iType]} F1=${row[iF1]}"
+                }
+            }
+
+            // 2 callers x 2 types x 9 strata (+ header)
+            assert path("$outputDir/benchmark/benchmark_stratified.csv").readLines().size() == 37
+            assert path("$outputDir/multiqc/multiqc_report.html").exists()
+        }
+    }
+}

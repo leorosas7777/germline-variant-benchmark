@@ -1,0 +1,31 @@
+nextflow_process {
+
+    name "FASTP"
+    script "modules/local/fastp.nf"
+    process "FASTP"
+    tag "modules"
+
+    test("CI reads: expected read counts before and after filtering") {
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = channel.of([
+                    [id: 'HG002'],
+                    [file("${baseDir}/data/ci/HG002_ci_R1.fastq.gz", checkIfExists: true),
+                     file("${baseDir}/data/ci/HG002_ci_R2.fastq.gz", checkIfExists: true)]
+                ])
+                """
+            }
+        }
+        then {
+            assert process.success
+            def summary = path(process.out.json[0]).json.summary
+            assert summary.before_filtering.total_reads == 260138
+            assert summary.after_filtering.total_reads == 257588
+            assert process.out.reads[0][1].size() == 2
+        }
+    }
+}

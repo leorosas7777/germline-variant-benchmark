@@ -1,0 +1,10 @@
+{
+    "CI truth VCF: multiallelics split, records stable": {
+        "content": "e74c4eed89bc3314617ddf0a4f052f2f",
+        "timestamp": "2026-12-02T19:03:01.994513394",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}
