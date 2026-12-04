@@ -23,7 +23,11 @@ process HAPPY {
 
     script:
     def loc = regions ? "-l ${regions}" : ''
+
+    // RTG (vcfeval) defaults to 90% of HOST memory and ignores the container limit
+    def rtg_mem = Math.max(1, (task.memory.toGiga() * 0.8) as int)
     """
+    export RTG_MEM=${rtg_mem}g
     hap.py \\
         ${truth_vcf} \\
         ${query_vcf} \\
